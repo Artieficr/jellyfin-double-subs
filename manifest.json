@@ -6,6 +6,7 @@
     "overview": "Watch with two subtitle languages at once",
     "owner": "Artieficr",
     "category": "Subtitles",
+    "imageUrl": "https://raw.githubusercontent.com/Artieficr/jellyfin-double-subs/main/.github/assets/cover.webp",
     "versions": [
       {
         "version": "0.1.0.0",
