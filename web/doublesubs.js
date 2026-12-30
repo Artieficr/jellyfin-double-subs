@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.1.0'; // bump with each release (and <Version> in the .csproj); the release workflow checks both
+  const VERSION = '0.1.1'; // bump with each release (and <Version> in the .csproj); the release workflow checks both
   if (window.doubleSubs) return console.warn('[doublesubs] already loaded, skipping a second copy');
   const SENTINEL = -1000; // fake subtitle "track" index used for the Double subs row in the subtitles menu
   const PREFS = ['doublesubs', 'emby']; // DisplayPreferences id + client: per-user settings stored on the server
@@ -167,7 +167,7 @@
       c.getContext('2d').drawImage(src, 0, 0);
       c.className = 'ds-img';
       // --ds-size: the size setting, set on the live overlay only (1 elsewhere, e.g. the pause list)
-      c.style.height = `calc(${(src.height / cue.screenH) * 100 * scale}vh * var(--ds-size, 1))`;
+      c.style.height = `calc(${(src.height / cue.screenH) * 100 * scale}vh * var(--ds-size, 1) * var(--ds-list, 1))`;
       nodes.push(c);
     }
     return nodes;
@@ -237,6 +237,22 @@
   }
 
   const activeAt = (ev, t) => ev.filter(e => e.start <= t && t < e.end);
+
+  // Top edge (px) of the player's controls while they're shown, else null. Uses .osdControls, not the
+  // bar, which includes its fade; and the bar that is laid out (Jellyfin can keep a hidden old video page).
+  function controlsTop() {
+    const bar = [...document.querySelectorAll('.videoOsdBottom:not(.videoOsdBottom-hidden):not(.hide)')].find(b => b.offsetHeight);
+    return bar ? (bar.querySelector('.osdControls') || bar).getBoundingClientRect().top : null;
+  }
+
+  // Pause list placement: above the controls (on phones they take far more than the default 15 vh) and
+  // below the title bar; text at least 15 px (2.4 vh is ~9 px on a phone in landscape).
+  function placeList() {
+    const top = controlsTop(), bottom = Math.max(innerHeight * 0.15, top ? innerHeight - top + 12 : 0);
+    list.style.bottom = `${bottom}px`;
+    list.style.maxHeight = `${Math.max(0, innerHeight * 0.88 - bottom)}px`;
+    list.style.setProperty('--ds-list', Math.max(1, 15 / (innerHeight * 0.024)));
+  }
   const PREVIEW_MAIN = [{ text: 'Main subtitles look like this' }], PREVIEW_SEC = [{ text: 'Secondary subtitles look like this' }];
 
   // Rebuild a slot only when its set of cues changes (bitmaps are copied per rebuild).
@@ -256,11 +272,9 @@
     if (!overlay.isConnected) document.body.appendChild(overlay);
     overlay.style.setProperty('--ds-size', look.size / 100);
     overlay.style.zIndex = preview ? 10001 : ''; // preview: above the dialog's dimmed backdrop, as it will really look
-    // Stay above the player's controls while they're shown (.osdControls, not the bar, which includes its fade).
-    // Jellyfin can keep an old, hidden video page around, so take the bar that is actually laid out.
-    // The size/lift preview shows the normal position, as if the controls were hidden.
-    const bar = !preview && [...document.querySelectorAll('.videoOsdBottom:not(.videoOsdBottom-hidden):not(.hide)')].find(b => b.offsetHeight);
-    const top = bar && (bar.querySelector('.osdControls') || bar).getBoundingClientRect().top;
+    // Stay above the player's controls while they're shown. The size/lift preview shows the normal
+    // position, as if the controls were hidden.
+    const top = !preview && controlsTop();
     const lift = (innerHeight * look.lift) / 100;
     overlay.style.bottom = `${top ? Math.max(lift, innerHeight - top + 12) : lift}px`;
     if (preview) {
@@ -321,12 +335,13 @@
     return score(best) > 1.5 * score(0) && score(best) >= 0.15 * Math.min(main.length, sec.length) ? best * B : 0;
   }
 
-  // Pause list: the last 8 lines of the main track, each with the secondary lines that overlap it in
-  // time (always both languages, whatever the overlay shows). Without Double subs: Jellyfin's own
-  // track, if it's a text track. Click a line → seek to its start.
+  // Pause list: the latest lines of the main track (as many as fit), each with its paired secondary
+  // lines (always both languages, whatever the overlay shows). Without Double subs: Jellyfin's own
+  // track. Click a line → seek to its start.
   async function renderList(player, t) {
     const nativeIndex = pm.getSubtitleStreamIndex(player);
-    const key = `${Math.round(t / 250)}/${state?.main}/${state?.secondary}/${nativeIndex}`;
+    // Screen height and controls position are part of the key: rotating a phone re-fits the list.
+    const key = `${Math.round(t / 250)}/${state?.main}/${state?.secondary}/${nativeIndex}/${innerHeight}/${Math.round(controlsTop() || 0)}`;
     if (key === listKey) return; // rebuild only when something changed, so hover/focus survive
     listKey = key;
     let main = state?.mainEv, sec = state?.secEv || [];
@@ -363,6 +378,7 @@
       return b;
     }));
     if (!list.isConnected) document.body.appendChild(list);
+    placeList();
     // As many lines as fit the screen height: drop the oldest until the top one is fully inside.
     // (Bottom-aligned flex content overflows upward, which scrollHeight doesn't count; offsetTop goes negative.)
     while (list.children.length > 1 && list.firstChild.offsetTop < 0) list.firstChild.remove();
@@ -544,7 +560,7 @@
     };
   }
 
-  async function openSettings() {
+  async function openSettings(player) {
     const [s, list] = await Promise.all([loadSettings(), cultures()]);
     const langs = sel => '<option value="">None</option>' + list.map(c =>
       `<option value="${esc(c.ThreeLetterISOLanguageName)}"${c.ThreeLetterISOLanguageName === sel ? ' selected' : ''}>${esc(c.DisplayName)}</option>`).join('');
@@ -559,9 +575,24 @@
       e.preventDefault();
       const f = m.form.elements;
       m.close();
-      saveSettings({ mainLang: f.mainLang.value, secondaryLang: f.secondaryLang.value, show: f.show.value, autoEnable: f.autoEnable.checked })
-        .catch(err => console.error('[doublesubs] could not save settings', err));
+      const next = { mainLang: f.mainLang.value, secondaryLang: f.secondaryLang.value, show: f.show.value, autoEnable: f.autoEnable.checked };
+      saveSettings(next).catch(err => console.error('[doublesubs] could not save settings', err));
+      // Apply to the current playback. Tracks are picked again only if what picks them changed, so that
+      // a change of "Show" keeps the tracks and timing chosen for this film.
+      const repick = next.mainLang !== s.mainLang || next.secondaryLang !== s.secondaryLang || (next.autoEnable && !s.autoEnable);
+      if (repick) applyDefaults(player, next).catch(err => console.error('[doublesubs] could not apply settings', err));
+      else if (state) state.show = next.show;
     };
+  }
+
+  // Turns Double subs on (or switches its tracks) as the defaults say. While it's off, only with auto-enable.
+  async function applyDefaults(player, s) {
+    const ctx = ctxOf(player);
+    if (!ctx || (!state && !s.autoEnable)) return;
+    const tracks = usableTracks(player);
+    const [main, secondary] = await Promise.all([pickTrack(ctx, tracks, s.mainLang), pickTrack(ctx, tracks, s.secondaryLang)]);
+    if (main && secondary && pm.currentItem(player)?.Id === ctx.itemId) await activate(ctx, main.Index, secondary.Index, s.show);
+    else if (state) state.show = s.show;
   }
 
   // ---------- playback lifecycle: reset per item, auto-enable from the defaults
@@ -577,10 +608,7 @@
     try {
       const s = await loadSettings();
       look = { size: s.size, lift: s.lift };
-      if (!s.autoEnable || !s.mainLang || !s.secondaryLang) return;
-      const tracks = usableTracks(player);
-      const [main, secondary] = await Promise.all([pickTrack(ctx, tracks, s.mainLang), pickTrack(ctx, tracks, s.secondaryLang)]);
-      if (main && secondary && pm.currentItem(player)?.Id === ctx.itemId) await activate(ctx, main.Index, secondary.Index, s.show);
+      await applyDefaults(player, s);
     } catch (err) {
       console.error('[doublesubs] auto-enable failed', err);
     }
@@ -595,11 +623,13 @@
     .ds-main { font-size: calc(4.2vh * var(--ds-size, 1)); }
     .ds-sec { font-size: calc(3vh * var(--ds-size, 1)); opacity: .9; margin-top: .3em; } /* always 70 % of main */
     .ds-overlay div:empty { display: none; }
-    .ds-list { position: fixed; left: 3vw; bottom: 15vh; z-index: 1001; width: max-content; max-width: min(60em, 70vw);
-      max-height: 73vh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: .15em;
+    /* left: clear of a phone's notch / Dynamic Island in landscape (jellyfin-web uses viewport-fit=cover).
+       bottom, max-height and --ds-list (text scale) are set by placeList(). */
+    .ds-list { position: fixed; left: max(3vw, calc(env(safe-area-inset-left) + 12px)); bottom: 15vh; z-index: 1001;
+      width: max-content; max-width: min(60em, 70vw); max-height: 73vh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: .15em;
       padding: .5em; background: rgba(0,0,0,.6); border-radius: 8px; }
     .ds-line { all: unset; display: block; flex-shrink: 0; padding: .35em .7em; border-radius: 6px; cursor: pointer;
-      color: #fff; font-size: 2.4vh; line-height: 1.3; opacity: .7; }
+      color: #fff; font-size: calc(2.4vh * var(--ds-list, 1)); line-height: 1.3; opacity: .7; }
     .ds-line:last-child { opacity: 1; }
     .ds-line:hover, .ds-line:focus-visible { opacity: 1; background: rgba(255,255,255,.14); }
     .ds-line-sec { font-size: .8em; color: #bbb; }
