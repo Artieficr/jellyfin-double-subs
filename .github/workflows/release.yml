@@ -1,12 +1,14 @@
 name: Release
 
-# Create a GitHub release with a plain tag (e.g. 0.1.0) whose version matches VERSION in
-# web/doublesubs.js and <Version> in the .csproj. This builds the plugin, attaches the zip, and adds
-# the version to manifest.json (the plugin repository users add in Jellyfin) on the default branch.
+# Push an annotated tag (e.g. 0.1.0) whose version matches VERSION in web/doublesubs.js and <Version>
+# in the .csproj. This builds the plugin, creates the GitHub release with the zip, using the tag's
+# message as the release notes, and adds the version to manifest.json (the plugin repository users add
+# in Jellyfin) on the default branch. Tag with `git tag -a 0.1.0 -F notes.md --cleanup=verbatim`,
+# which keeps the "#" heading lines.
 
 on:
-  release:
-    types: [created]
+  push:
+    tags: ['[0-9]*']
 
 jobs:
   release:
@@ -16,10 +18,17 @@ jobs:
       id-token: write
       attestations: write
     env:
-      TAG: ${{ github.event.release.tag_name }}
-      ASSET: double-subs_${{ github.event.release.tag_name }}.zip
+      TAG: ${{ github.ref_name }}
+      ASSET: double-subs_${{ github.ref_name }}.zip
     steps:
       - uses: actions/checkout@v4
+
+      # Checkout leaves the pushed tag without its message, so fetch the tag object itself.
+      - name: Read the release notes from the tag
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git cat-file -t "$TAG")" = tag || { echo "::error::$TAG must be an annotated tag"; exit 1; }
+          git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/notes.md"
 
       - uses: actions/setup-node@v4
         with:
@@ -46,20 +55,19 @@ jobs:
         with:
           subject-path: ${{ env.ASSET }}
 
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ env.ASSET }}
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" "$ASSET" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
       - name: Add the version to manifest.json
         env:
-          CHANGELOG: ${{ github.event.release.body }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           git fetch origin "$BRANCH"
           git checkout "$BRANCH"
-          node -e '
+          CHANGELOG="$(cat "$RUNNER_TEMP/notes.md")" node -e '
             const fs = require("fs"), crypto = require("crypto"), { TAG, ASSET, REPO, CHANGELOG } = process.env;
             const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
             const plugin = manifest[0];

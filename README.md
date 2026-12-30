@@ -7,7 +7,11 @@
   <a href="https://ko-fi.com/artieficr"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
 </p>
 
+<img width="100%" alt="Jellyfin Double Subs: a jellyfish with a speech bubble that holds lines of subtitles" src=".github/assets/cover-rounded.webp" />
+
 Watch with two subtitle languages at once in Jellyfin.
+
+*A community-made plugin, not affiliated with or endorsed by the Jellyfin project.*
 
 <img width="100%" alt="English subtitles with the Russian translation below them, over a film scene" src=".github/assets/double-subs-example.webp" />
 
@@ -24,12 +28,11 @@ Watch with two subtitle languages at once in Jellyfin.
   detected and corrected on screen (or set it by hand). Your subtitle files are never changed.
 - **Text, Blu-ray (PGS) and DVD (VobSub) subtitles**, including mixed.
 
-**Pause history:** the latest lines in both languages. Click one to jump back to it.
+**Pause history**
 
 <img width="100%" alt="Paused film with a list of recent English lines, each with its Russian translation below" src=".github/assets/double-subs-pause.webp" />
 
-**Double subs dialog:** pick the languages, what to show, size and position, and the timing of the
-secondary language.
+**Double subs dialog**
 
 <img width="40%" alt="Double subs dialog with main and secondary track, show mode, size and position arrows, and timing" src=".github/assets/double-subs-settings.webp" />
 
@@ -44,19 +47,17 @@ Needs Jellyfin **12.4** or newer. No other plugins needed.
 2. Find **Double Subs** in the plugin catalog, install it, and restart the server.
 3. Reload Jellyfin in your browser, or restart the app.
 
-Updates show up in the catalog like any other plugin's. To check it's running, open the browser
-console: it logs `[doublesubs] 0.1.0 loaded`.
-
 The plugin adds a script to the web client's page as the server sends it; the web client's files
 on disk aren't modified.
 
 ## Where it works
 
 The Jellyfin web client and apps built on it: Jellyfin Desktop / Media Player, the Android and iOS
-apps using the web player, LG webOS and Samsung Tizen apps. So far it has been tested in Jellyfin
+apps using the web player, and the LG webOS app. So far it has been tested in Jellyfin
 Desktop 2.0 on Linux.
 
-Not in native players: Android TV, Swiftfin, or the Android app's "Integrated player".
+Not in native players: Android TV, Swiftfin, or the Android app's "Integrated player". Not in the Samsung
+Tizen app either, which comes with its own copy of the web client.
 
 ## Known limitations
 
@@ -69,10 +70,6 @@ Not in native players: Android TV, Swiftfin, or the Android app's "Integrated pl
 - `Jellyfin.Plugin.DoubleSubs/`: the server plugin. It embeds the script and serves it at
   `/DoubleSubs/doublesubs.js`. Build with `dotnet build` (.NET 10 SDK).
 - `node test/check.mjs` runs the self-check.
-
-Releases: set the same version in `VERSION` (`web/doublesubs.js`) and `<Version>` (the `.csproj`),
-then create a GitHub release with that tag (e.g. `0.1.0`). The workflow checks the versions,
-builds the plugin, attaches the zip and adds the version to `manifest.json`.
 
 ## License
 
